@@ -36,7 +36,7 @@
 .pin[data-kind="scene"][data-wild] .mark svg{transform:rotate(-45deg)}
 .pin[data-icon].is-active .mark{background:var(--theme);color:#fff}
 .legend[open]{width:244px}.legend-keys{list-style:none;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:5px 8px;padding:0;margin:8px 0}.legend-keys li{display:flex;align-items:center;gap:5px;line-height:1.3}.legend-keys svg{flex:none}.legend-icon{display:grid;place-items:center;flex:none;width:22px;height:22px;border:1px solid var(--sample);border-radius:50%;background:#f7fbff;color:var(--sample)}.legend-icon.filled{background:var(--sample);color:#fff}.legend-icon svg{width:14px;height:14px;fill:none;stroke:currentColor;stroke-width:1.5;stroke-linecap:round;stroke-linejoin:round}.legend-lines{border-top:1px solid #cfdef0;padding-top:8px}.legend-lines svg{width:25px;height:12px}
-.header:has(.stage-trigger:not([hidden])){display:flex;align-items:center;justify-content:space-between;gap:9px}.stage-trigger{white-space:nowrap}.stage-card select{width:100%;padding:7px;background:#fff;color:#203d63;border:1px solid #b5cbe4;border-radius:6px}.stage-selector{display:grid;gap:5px;font-size:13px}.stage-info{display:grid;gap:9px}.stage-info h3{font-size:16px}.stage-progress{color:#365d8b;font-size:12px}.stage-location{color:#385675;font-size:13px}.pin.stage-linked .mark{box-shadow:0 0 0 4px #76a6e74d,0 0 0 6px #416ea9a3}.stage-card details{padding-top:5px}.stage-card details details{margin-top:6px}.stage-card .story-clue{font-size:12px;color:#4e5d72}
+.stage-card select{width:100%;padding:7px;background:#fff;color:#203d63;border:1px solid #b5cbe4;border-radius:6px}.stage-selector{display:grid;gap:5px;font-size:13px}.stage-info{display:grid;gap:9px}.stage-info h3{font-size:16px}.stage-progress{color:#365d8b;font-size:12px}.stage-location{color:#385675;font-size:13px}.pin.stage-linked .mark{box-shadow:0 0 0 4px #76a6e74d,0 0 0 6px #416ea9a3}.stage-card details{padding-top:5px}.stage-card details details{margin-top:6px}.stage-card .story-clue{font-size:12px;color:#4e5d72}
 @media(max-width:579px){
   .world[data-dense] .pin[data-kind="scene"] .name{max-width:76px}
   .world[data-dense] .pin[data-neighbor]{z-index:2;pointer-events:none}
@@ -45,7 +45,10 @@
 }
 .pin .name{color:#1b3555;background:#f8fbfff0;border:1px solid #7ca2cc36;border-radius:6px;box-shadow:0 2px 5px #284d7a14;padding:2px 7px}
 .pin[data-id] .name{top:50%;left:50%;transform:translate(var(--label-x,-50%),var(--label-y,13px))}
-.pin .position-dot{background:#297cc2}
+.world .pin.is-current{z-index:6}
+.world .pin.is-current .mark{background:#fff4b9;color:#755012;border-color:#a76515;box-shadow:0 0 0 3px #ffdb68,0 0 0 6px #c37d334a,0 0 19px 5px #ffcb54a6}
+.world .pin.is-current .name{background:#fff4c7;border-color:#b57828;color:#623f13;font-weight:750}
+.world .pin.is-current .position-dot{background:#ed941e;border-color:#fff9df}
 .map-tools button,.minimap,.legend,.readout{background:linear-gradient(#fbfdff,#edf6ff);border-color:#b0c8e5;box-shadow:0 4px 13px #254d7a20}
 .button,.minimap{touch-action:manipulation}
 .map-tools button:hover{background:#e2efff}.readout{color:#456484}
@@ -56,7 +59,7 @@
 </head>
 <body>
 <main class="app">
-  <header class="header"><div class="brand"><h1>天穹回廊</h1><span class="map-version">地理总图</span></div><button type="button" class="button stage-trigger" aria-expanded="false" aria-controls="stage-card" hidden>33 阶段</button></header>
+  <header class="header"><div class="brand"><h1>天穹回廊</h1><span class="map-version">地理总图</span></div></header>
   <div class="viewport">
     <div class="map" tabindex="0" aria-label="地图，滚轮缩放、拖动平移。键盘可用方向键及加减键。"><div class="world"><canvas class="network" aria-hidden="true"></canvas><div class="nodes"></div></div></div>
     <span class="readout" aria-live="polite">大域总览</span>
@@ -78,6 +81,14 @@
   const cityById = new Map(cities.map(city => [city.id,city]));
   const regionById = new Map(regions.map(region => [region.id,region]));
   const sceneById = new Map(cities.flatMap(city => city.scenes.map(scene => [scene.id,{...scene,city:city.id}])));
+  const normalizePlace = value => String(value ?? '').normalize('NFKC')
+    .replace(/学院都市/g,'学园都市').replace(/[\s·・•_\-—()【】\[\]]/g,'').toLowerCase();
+  const locationNames = [...sceneById.values(),...cities,...regions].map(place => ({
+    id:place.id,
+    specificity:place.city?2:place.scenes?1:0,
+    names:[place.name,place.full,place.id,archives[place.archive]?.完整名称,...(place.aliases || [])]
+      .map(normalizePlace).filter(Boolean)
+  }));
   const map = $('.map');
   const world = $('.world');
   const canvas = $('.network');
@@ -136,6 +147,8 @@
   let preferredBranch = null;
   let active = null;
   let saved = load();
+  let statusLocation = window.__TOARU_MAP_INIT__?.mode === 'status';
+  let playerLocation = statusLocation ? resolvePlayerLocation(window.__TOARU_MAP_INIT__.location) : null;
   let frame = 0;
   let drag = null;
   let pinch = null;
@@ -147,6 +160,28 @@
   const mapOverlays = Array.from(document.querySelectorAll('.readout,.map-tools,.minimap,.legend'));
 
   function load(){try{const id=localStorage.getItem('skyway-current-scene');return sceneById.has(id)?id:null;}catch{return null;}}
+  function resolvePlayerLocation(location){
+    for(const part of [location?.场所,location?.区域,location?.大陆]){
+      const value=normalizePlace(part);
+      if(!value)continue;
+      let best=null;
+      for(const {id,specificity,names} of locationNames){
+        for(const name of names){
+          const exact=name===value;
+          if(!exact&&(name.length<3||!value.includes(name)))continue;
+          const score=(exact?1000:0)+specificity*100+name.length;
+          if(!best||score>best.score)best={id,score};
+        }
+      }
+      if(best)return best.id;
+    }
+    return null;
+  }
+  function currentId(){
+    const id=statusLocation?playerLocation:document.documentElement.dataset.openingScene || saved;
+    const city=sceneById.get(id)?.city;
+    return city&&branch!==city?city:id;
+  }
   function element(tag,text,className){const node=document.createElement(tag);if(text)node.textContent=text;if(className)node.className=className;return node;}
   function button(label,callback,className='button'){const control=element('button',label,className);control.type='button';control.addEventListener('click',callback);return control;}
   function glyph(type){
@@ -262,6 +297,7 @@
   function renderNodes(){
     const focus=document.activeElement?.dataset.id;
     const branchBase=baseFor(branch);
+    const locationId=currentId();
     sceneNodes=branchBase?separateSceneMarkers(childNodes(branchBase)):[];
     world.toggleAttribute('data-dense',sceneNodes.some(node=>node.district));
     nodes.replaceChildren();
@@ -277,7 +313,11 @@
       pin.style.left=`${item.x}px`;pin.style.top=`${item.y}px`;pin.style.setProperty('--theme',symbolColors[symbol]);
       const mark=element('span',null,'mark');mark.append(glyph(symbol));
       pin.append(mark,element('span',item.name,'name'));
-      if(item.id===saved)pin.append(element('span',null,'position-dot'));
+      if(item.id===locationId){
+        pin.classList.add('is-current');
+        pin.setAttribute('aria-current','location');
+        pin.append(element('span',null,'position-dot'));
+      }
       nodes.append(pin);if(focus===item.id)pin.focus({preventScroll:true});
     }
     highlight();
@@ -402,14 +442,19 @@
       }
     }
     drawLinks(ctx,point=>point);
-    if(zoom<1.6){
+    const locationId=currentId();
+    if(zoom<1.6 || regionById.has(locationId)){
       ctx.font='550 11px system-ui';ctx.textAlign='center';ctx.textBaseline='middle';
       for(const anchor of regionAnchors){
+        const current=anchor.id===locationId;
+        if(!current&&zoom>=1.6)continue;
         const width=badgeWidth(anchor),fold=anchor.id==='fold';
         ctx.beginPath();ctx.roundRect(anchor.x-width/2,anchor.y-9,width,18,6);
-        ctx.fillStyle=fold?'#f1eafa':'#eef5fc';ctx.fill();
-        ctx.strokeStyle=fold?'#c9b3e3':'#b5cbe4';ctx.lineWidth=.75;ctx.stroke();
-        ctx.fillStyle=fold?'#75579b':'#446588';ctx.fillText(anchor.name,anchor.x,anchor.y+.5);
+        if(current){ctx.shadowColor='#ffb522';ctx.shadowBlur=12;}
+        ctx.fillStyle=current?'#fff0b4':fold?'#f1eafa':'#eef5fc';ctx.fill();
+        ctx.shadowBlur=0;
+        ctx.strokeStyle=current?'#a76515':fold?'#c9b3e3':'#b5cbe4';ctx.lineWidth=current?1.5:.75;ctx.stroke();
+        ctx.fillStyle=current?'#623f13':fold?'#75579b':'#446588';ctx.fillText(anchor.name,anchor.x,anchor.y+.5);
       }
     }
     if(branch){
@@ -429,6 +474,13 @@
     const point=base=>({x:(base.x+marginX)/spanX*w,y:(base.y+marginY)/spanY*h});
     drawLinks(ctx,point,true);
     for(const base of bases){const {x,y}=point(base);ctx.fillStyle=symbolColors[iconType(base)];ctx.beginPath();ctx.arc(x,y,2.1,0,Math.PI*2);ctx.fill();}
+    const id=currentId();
+    const current=sceneNodes.find(node=>node.id===id)||baseFor(id)||regionAnchors.find(anchor=>anchor.id===id);
+    if(current){
+      const {x,y}=point(current);
+      ctx.beginPath();ctx.arc(x,y,3.8,0,Math.PI*2);ctx.fillStyle='#ffdd69';ctx.fill();
+      ctx.strokeStyle='#8e5414';ctx.lineWidth=1.2;ctx.stroke();
+    }
     const frameWidth=width/zoom/spanX*w,frameHeight=height/zoom/spanY*h;
     const corner=point({x:width/2-(width/2+offset.x)/zoom,y:height/2-(height/2+offset.y)/zoom});
     ctx.strokeStyle='#4c7ebc';ctx.lineWidth=1;
@@ -490,8 +542,7 @@
   }
   function closeStageBrowser(focus=false){
     $('.stage-card').hidden=true;
-    $('.stage-trigger').setAttribute('aria-expanded','false');
-    if(focus)$('.stage-trigger').focus({preventScroll:true});
+    if(focus)map.focus({preventScroll:true});
   }
   function selectStage(number){
     selectedStage=stages.find(stage=>stage.number===number);
@@ -515,14 +566,12 @@
   function openStageBrowser(number=selectedStage?.number||1){
     closeCard(false);
     $('.stage-card').hidden=false;
-    $('.stage-trigger').setAttribute('aria-expanded','true');
     const picker=$('.stage-selector select');picker.value=number;
     selectStage(number);picker.focus({preventScroll:true});
   }
   function populateStages(){
     if(!stages.length)return;
     $('.map-version').textContent='6.1 · 地理与剧情';
-    $('.stage-trigger').hidden=false;
     const picker=$('.stage-selector select'),chapters=new Map();
     for(const stage of stages){
       if(!chapters.has(stage.chapter)){
@@ -531,7 +580,6 @@
       }
       chapters.get(stage.chapter).append(new Option(`${stage.number} · ${stage.title}`,String(stage.number)));
     }
-    $('.stage-trigger').addEventListener('click',()=>$('.stage-card').hidden?openStageBrowser():closeStageBrowser(true));
     $('.close-stage').addEventListener('click',()=>closeStageBrowser(true));
     picker.addEventListener('change',()=>selectStage(Number(picker.value)));
     if(rumors.length){
@@ -607,12 +655,14 @@
       if(!archive&&!scene.description){
         body.append(archiveDisclosure(archives[city.archive],'所属区域资料',['摘要','资源与入口']));
       }
-      const actions=element('div',null,'card-actions');
-      const mark=button(saved===id?'已标记当前位置':'标记为当前位置',()=>{
-        saved=id;try{localStorage.setItem('skyway-current-scene',id);}catch{}
-        renderNodes();camera();openCard(id);card.querySelector('.close').focus({preventScroll:true});
-      });
-      mark.disabled=saved===id;actions.append(mark);body.append(actions);
+      if(!statusLocation&&!document.documentElement.dataset.openingScene){
+        const actions=element('div',null,'card-actions');
+        const mark=button(saved===id?'已标记当前位置':'标记为当前位置',()=>{
+          saved=id;try{localStorage.setItem('skyway-current-scene',id);}catch{}
+          renderNodes();camera();openCard(id);card.querySelector('.close').focus({preventScroll:true});
+        });
+        mark.disabled=saved===id;actions.append(mark);body.append(actions);
+      }
     }else{
       const actions=element('div',null,'card-actions');
       actions.append(button('放大查看场景',()=>{closeCard(false);focusCity(id);map.focus({preventScroll:true});},'button primary'));body.append(actions);
@@ -709,6 +759,15 @@
     const box=miniCanvas.getBoundingClientRect();if(zoom<1.85)zoom=1.85;
     const {spanX,spanY}=miniBounds();
     offset={x:(.5-(event.clientX-box.left)/box.width)*spanX*zoom,y:(.5-(event.clientY-box.top)/box.height)*spanY*zoom};camera();
+  });
+  window.addEventListener('message',event=>{
+    const state=event.data;
+    if(window.parent===window||event.source!==window.parent||state?.type!=='toaru_map_state'||state.mode!=='status')return;
+    const next=resolvePlayerLocation(state.location ?? state.stat_data?.世界信息?.位置);
+    if(statusLocation&&next===playerLocation)return;
+    statusLocation=true;playerLocation=next;
+    renderNodes();camera();
+    if(!card.hidden&&active)openCard(active);
   });
   new ResizeObserver(resize).observe(map);
   populateLegend();
